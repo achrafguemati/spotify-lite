@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Spotify Lite",
+    "description": "A lighter Spotify: no animations, no video canvases, no heavy shelves. Just music.",
+    "preview": "preview.png",
+    "main": "spotify-lite.js",
+    "readme": "README.md",
+    "branch": "v1.0.0",
+    "authors": [
+      {
+        "name": "achrafguemati",
+        "url": "https://github.com/achrafguemati"
+      }
+    ],
+    "tags": [
+      "performance",
+      "utility",
+      "lite",
+      "animations",
+      "memory"
+    ]
+  }
+]
