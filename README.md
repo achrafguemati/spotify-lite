@@ -11,7 +11,7 @@ Built for machines that should spend their RAM on music, not on decoration.
 | Video & Canvas | on | Pauses and unloads `<video>`, zeroes Spotify's media canvases (Canvas, cover art); icon and QR canvases are untouched |
 | Home shelves | on | Hides podcast, audiobook, episode, show and video shelves on Home |
 | Flat look | on | Removes `backdrop-filter` blur, card shadows and the home header gradient |
-| Offscreen rendering | off | Lets Chromium skip layout and paint for Home shelves far below the fold (`content-visibility: auto`) |
+| Offscreen rendering | off | Lets Chromium skip layout and paint for Home shelves far below the fold (`content-visibility: auto`). Measured slower while scrolling in this client — keep it off unless your machine disagrees |
 
 Everything is a toggle. Turn the master switch off and Spotify is exactly as it was.
 The panel includes a **Recommended settings** button, a live status hint, and stats (heap,
@@ -83,6 +83,7 @@ Open DevTools (`Ctrl+Shift+I`) and use:
 ```js
 __liteDebug.state()      // settings, classes, hidden shelves, killed media
 __liteDebug.metrics()    // heap MB, element count, hidden shelves
+__liteDebug.health()     // selector coverage (spots dead hooks after Spotify updates)
 __liteDebug.set("media", false)
 __liteDebug.toggle()
 __liteDebug.sweep()

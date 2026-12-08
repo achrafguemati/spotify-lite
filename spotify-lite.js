@@ -1,4 +1,4 @@
-/* Spotify Lite v1.1.3
+/* Spotify Lite v1.1.4
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.1.3";
+  const VERSION = "1.1.4";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -42,6 +42,7 @@
   let homeEl = null;
   let scrollTimer = null;
   const tunedImages = new WeakSet();
+  let lastFocusEl = null;
 
   function loadSettings() {
     try {
@@ -516,7 +517,7 @@
         `Spotify Lite ${settings.enabled ? "on" : "off"}`
       );
       topbar.tippy?.setContent(
-        `Spotify Lite — ${settings.enabled ? "on" : "off"} (right-click for settings)`
+        `Spotify Lite — ${settings.enabled ? "on" : "off"} (click for settings)`
       );
     } catch {}
   }
@@ -574,6 +575,7 @@
     )) {
       old.remove();
     }
+    lastFocusEl = document.activeElement;
     const content = document.createElement("div");
     content.className = "sl-settings";
     content.append(
@@ -629,6 +631,11 @@
       Spicetify.PopupModal?.hide?.();
     } catch {}
     if (modal?.isConnected) modal.remove();
+    // Return focus to whatever opened the panel (usually the topbar button).
+    try {
+      if (lastFocusEl?.isConnected) lastFocusEl.focus({ preventScroll: true });
+    } catch {}
+    lastFocusEl = null;
   }
 
   function wireClose() {
@@ -746,7 +753,13 @@
       return item;
     });
     try {
-      new Spicetify.Menu.SubMenu("Spotify Lite", items, "visualizer").register();
+      const recommendedItem = new Spicetify.Menu.Item("Recommended settings", false, () => {
+        applyRecommended();
+        try {
+          recommendedItem.setState(false);
+        } catch {}
+      });
+      new Spicetify.Menu.SubMenu("Spotify Lite", [...items, recommendedItem], "visualizer").register();
       menuRegistered = true;
     } catch {}
   }
@@ -773,6 +786,23 @@
       elements: document.querySelectorAll("*").length,
       hiddenShelves: document.querySelectorAll('[data-sl-hidden="1"]').length,
       killedMedia: document.querySelectorAll("[data-sl-killed='1']").length,
+    }),
+    // Selector health: if Spotify renames a class, this shows which of our
+    // hooks went dark instead of failing silently.
+    health: () => ({
+      styleInjected: Boolean(document.getElementById(STYLE_ID)),
+      topbarHost: Boolean(
+        document.querySelector(".main-globalNav-historyButtons, .main-topBar-items")
+      ),
+      homePage: Boolean(document.querySelector('[data-testid="home-page"]')),
+      shelvesTestId: document.querySelectorAll('[data-testid="component-shelf"]').length,
+      shelvesClass: document.querySelectorAll(".main-shelf-shelf").length,
+      mediaCanvas: document.querySelectorAll(MEDIA_CANVAS).length,
+      videos: document.querySelectorAll("video").length,
+      images: document.images.length,
+      modalOpen: Boolean(
+        document.querySelector('.GenericModal.spicetify-popup[aria-label="Spotify Lite"]')
+      ),
     }),
     set: (key, value) => setOption(key, value),
     reset: () => {
