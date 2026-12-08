@@ -1,4 +1,4 @@
-/* Spotify Lite v1.0.3
+/* Spotify Lite v1.1.1
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.1.1";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -41,6 +41,7 @@
   let menuRegistered = false;
   let homeEl = null;
   let scrollTimer = null;
+  const tunedImages = new WeakSet();
 
   function loadSettings() {
     try {
@@ -107,10 +108,10 @@
       }
 
       html.sl-on.sl-media video,
-      html.sl-on.sl-media canvas,
       html.sl-on.sl-media .main-trackCanvas,
       html.sl-on.sl-media [data-testid="canvas"],
-      html.sl-on.sl-media [data-testid="video-canvas"] {
+      html.sl-on.sl-media [data-testid="video-canvas"],
+      html.sl-on.sl-media .cover-art canvas {
         display: none !important;
       }
 
@@ -261,6 +262,11 @@
     }
   }
 
+  // Only canvases that Spotify uses for artwork or Canvas are touched. A
+  // generic canvas can be a QR code or another UI surface, so it is left alone.
+  const MEDIA_CANVAS =
+    "canvas.main-trackCanvas, canvas[data-testid='canvas'], canvas[data-testid='video-canvas'], .main-trackCanvas canvas, [data-testid='canvas'] canvas, [data-testid='video-canvas'] canvas, .cover-art canvas";
+
   function killMedia() {
     let killed = 0;
     for (const video of document.querySelectorAll("video")) {
@@ -276,7 +282,7 @@
       video.style.display = "none";
       killed++;
     }
-    for (const canvas of document.querySelectorAll("canvas")) {
+    for (const canvas of document.querySelectorAll(MEDIA_CANVAS)) {
       if (!canvas.isConnected || canvas.dataset.slKilled === "1") continue;
       // Leave tiny canvases alone: they are usually icons, not media.
       if (canvas.width <= 32 && canvas.height <= 32) continue;
@@ -323,7 +329,11 @@
   }
 
   function tuneImages() {
-    for (const img of document.querySelectorAll("img:not([decoding])")) {
+    // document.images is a live collection; a WeakSet keeps this O(new images)
+    // instead of re-querying the whole tree on every sweep.
+    for (const img of document.images) {
+      if (tunedImages.has(img)) continue;
+      tunedImages.add(img);
       try {
         img.decoding = "async";
       } catch {}
