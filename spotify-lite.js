@@ -1,4 +1,4 @@
-/* Spotify Lite v1.0.1
+/* Spotify Lite v1.0.2
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.0.1";
+  const VERSION = "1.0.2";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -21,13 +21,16 @@
     flat: true,
   };
 
-  // Home shelves that cost space and bandwidth without being music.
-  const SHELF_BLOCK = /\b(podcasts?|audiobooks?|episodes?|shows?|videos?|documentar(?:y|ies)|live events?|merch)\b/i;
+  // Shelves that cost space and bandwidth without being music. English and
+  // Arabic titles are both matched because Spotify localizes shelf names.
+  const SHELF_BLOCK =
+    /\b(?:podcasts?|audiobooks?|episodes?|shows?|videos?|documentar(?:y|ies)|live events?|merch)\b|بودكاست|بوكاست|كتب صوتية|حلقات|مسلسلات|فيديو|وثائقي|بث مباشر/i;
 
   let settings = { ...DEFAULTS };
   let observer = null;
   let sweepTimer = null;
   let sweepQueued = false;
+  let lastSweepAt = 0;
   let topbar = null;
   let menuItems = {};
   let menuRegistered = false;
@@ -52,6 +55,8 @@
 
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
+    const head = document.head || document.documentElement;
+    if (!head) return;
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
@@ -133,7 +138,7 @@
         height: 22px;
         flex: 0 0 38px;
         border-radius: 11px;
-        background: rgba(255, 255, 255, 0.18);
+        background: var(--spice-button-disabled, rgba(127, 127, 127, 0.35));
         cursor: pointer;
         transition: background 0.15s ease;
       }
@@ -145,22 +150,24 @@
         width: 16px;
         height: 16px;
         border-radius: 50%;
-        background: #fff;
+        background: var(--spice-text, #fff);
         transition: transform 0.15s ease;
       }
       .sl-toggle[aria-checked="true"] {
-        background: #1ed760;
+        background: var(--spice-button, #1ed760);
       }
       .sl-toggle[aria-checked="true"]::after {
         transform: translateX(16px);
         background: #000;
       }
       .sl-toggle:focus-visible {
-        outline: 2px solid #1ed760;
+        outline: 2px solid var(--spice-button, #1ed760);
         outline-offset: 2px;
       }
     `;
-    document.head.appendChild(style);
+    try {
+      head.appendChild(style);
+    } catch {}
   }
 
   function shelfTitle(el) {
@@ -183,11 +190,18 @@
     return hidden;
   }
 
+  function showShelves() {
+    for (const el of document.querySelectorAll("[data-sl-hidden]")) {
+      el.removeAttribute("data-sl-hidden");
+    }
+  }
+
   function killMedia() {
     let killed = 0;
     for (const video of document.querySelectorAll("video")) {
-      if (video.dataset.slKilled === "1") continue;
+      if (!video.isConnected || video.dataset.slKilled === "1") continue;
       video.dataset.slKilled = "1";
+      video.dataset.slDisplay = video.style.display || "";
       try {
         video.pause();
         video.removeAttribute("src");
@@ -197,8 +211,11 @@
       killed++;
     }
     for (const canvas of document.querySelectorAll("canvas")) {
-      if (canvas.dataset.slKilled === "1") continue;
+      if (!canvas.isConnected || canvas.dataset.slKilled === "1") continue;
+      // Leave tiny canvases alone: they are usually icons, not media.
+      if (canvas.width <= 32 && canvas.height <= 32) continue;
       canvas.dataset.slKilled = "1";
+      canvas.dataset.slDisplay = canvas.style.display || "";
       try {
         canvas.dataset.slW = String(canvas.width);
         canvas.dataset.slH = String(canvas.height);
@@ -214,19 +231,21 @@
   function restoreMedia() {
     for (const video of document.querySelectorAll("video[data-sl-killed='1']")) {
       video.removeAttribute("data-sl-killed");
-      video.style.display = "";
+      video.style.display = video.dataset.slDisplay || "";
+      delete video.dataset.slDisplay;
     }
     for (const canvas of document.querySelectorAll("canvas[data-sl-killed='1']")) {
       canvas.removeAttribute("data-sl-killed");
       try {
-        const w = Number(canvas.dataset.slW) || 300;
-        const h = Number(canvas.dataset.slH) || 150;
-        canvas.width = w;
-        canvas.height = h;
+        if (canvas.isConnected) {
+          canvas.width = Number(canvas.dataset.slW) || 300;
+          canvas.height = Number(canvas.dataset.slH) || 150;
+        }
       } catch {}
-      canvas.style.display = "";
+      canvas.style.display = canvas.dataset.slDisplay || "";
       delete canvas.dataset.slW;
       delete canvas.dataset.slH;
+      delete canvas.dataset.slDisplay;
     }
   }
 
@@ -239,18 +258,37 @@
   function scheduleSweep() {
     if (!settings.enabled || sweepQueued) return;
     sweepQueued = true;
-    requestAnimationFrame(() => {
+    const wait = Math.max(0, 250 - (Date.now() - lastSweepAt));
+    setTimeout(() => {
       sweepQueued = false;
+      if (!settings.enabled) return;
+      lastSweepAt = Date.now();
       sweep();
-    });
+    }, wait);
   }
 
   function startObserver() {
     if (observer) return;
-    observer = new MutationObserver(scheduleSweep);
-    observer.observe(document.body, { childList: true, subtree: true });
+    if (!document.body) {
+      whenReady(() => Boolean(document.body), startObserver, 200, 10000);
+      return;
+    }
+    try {
+      observer = new MutationObserver(scheduleSweep);
+      observer.observe(document.body, { childList: true, subtree: true });
+    } catch {
+      observer = null;
+    }
     if (!sweepTimer) {
-      sweepTimer = setInterval(sweep, 5000);
+      sweepTimer = setInterval(() => {
+        // A theme change or an app rebuild can detach the topbar button.
+        // Recreate it instead of leaving the user without a switch.
+        if (topbar && !topbar.element?.isConnected) {
+          topbar = null;
+          addTopbar();
+        }
+        sweep();
+      }, 5000);
     }
   }
 
@@ -275,12 +313,13 @@
     if (settings.enabled) {
       injectStyle();
       startObserver();
+      // Turning one option off must undo what it hid while it was on.
+      if (!settings.shelves) showShelves();
+      if (!settings.media) restoreMedia();
       sweep();
     } else {
       stopObserver();
-      for (const el of document.querySelectorAll("[data-sl-hidden]")) {
-        el.removeAttribute("data-sl-hidden");
-      }
+      showShelves();
       restoreMedia();
     }
     updateButton();
@@ -397,7 +436,8 @@
   }
 
   function addTopbar() {
-    if (topbar) return;
+    if (topbar?.element?.isConnected) return;
+    if (topbar) topbar = null;
     if (
       !Spicetify.Topbar?.Button ||
       !document.querySelector(".main-globalNav-historyButtons, .main-topBar-items")
@@ -424,6 +464,10 @@
         openSettings();
       });
       topbar.element.title = "Spotify Lite";
+      // Spicetify's Button caches its host element at definition time; after a
+      // rebuild that host can be detached. Put the button where it is visible.
+      const host = document.querySelector(".main-globalNav-historyButtons, .main-topBar-items");
+      if (!topbar.element.isConnected && host) host.append(topbar.element);
     } catch {}
     updateButton();
   }
@@ -463,6 +507,8 @@
       killedMedia: document.querySelectorAll("[data-sl-killed='1']").length,
       topbar: Boolean(topbar),
       menu: menuRegistered,
+      observer: Boolean(observer),
+      timer: Boolean(sweepTimer),
       videos: document.querySelectorAll("video").length,
       canvases: document.querySelectorAll("canvas").length,
     }),
