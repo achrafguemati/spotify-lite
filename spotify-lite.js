@@ -1,4 +1,4 @@
-/* Spotify Lite v1.1.1
+/* Spotify Lite v1.1.2
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.1.1";
+  const VERSION = "1.1.2";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -512,6 +512,12 @@
 
   function openSettings() {
     if (!Spicetify.PopupModal) return;
+    // Never stack our own modal if it is already open.
+    for (const old of document.querySelectorAll(
+      '.GenericModal.spicetify-popup[aria-label="Spotify Lite"]'
+    )) {
+      old.remove();
+    }
     const content = document.createElement("div");
     content.className = "sl-settings";
     content.append(
@@ -524,7 +530,7 @@
     );
     const footer = document.createElement("div");
     footer.className = "sl-footer";
-    footer.textContent = `v${VERSION} · right-click the topbar icon to reopen`;
+    footer.textContent = `v${VERSION} · click the topbar icon to reopen`;
 
     const stats = document.createElement("div");
     stats.className = "sl-stats";
@@ -548,7 +554,61 @@
     });
 
     content.append(footer, stats, reset);
-    Spicetify.PopupModal.display({ title: "Spotify Lite", content, isLarge: false });
+    try {
+      Spicetify.PopupModal.display({ title: "Spotify Lite", content, isLarge: false });
+      wireClose();
+    } catch {
+      Spicetify.showNotification?.("Could not open Spotify Lite settings", true);
+    }
+  }
+
+  // Spicetify's PopupModal.hide() calls Spicetify.ReactDOM.unmountComponentAtNode,
+  // but this build does not expose ReactDOM, so hide() throws before removing
+  // anything and the X button appears dead. Close the modal ourselves.
+  function closePopup(modal) {
+    try {
+      Spicetify.PopupModal?.hide?.();
+    } catch {}
+    if (modal?.isConnected) modal.remove();
+  }
+
+  function wireClose() {
+    const modal = document.querySelector(
+      '.GenericModal.spicetify-popup[aria-label="Spotify Lite"]'
+    );
+    if (!modal) {
+      whenReady(
+        () =>
+          Boolean(
+            document.querySelector('.GenericModal.spicetify-popup[aria-label="Spotify Lite"]')
+          ),
+        wireClose,
+        50,
+        2000
+      );
+      return;
+    }
+    const closeBtn = modal.querySelector(
+      '[aria-label="Close"], [class*="spicetify-popup-close"]'
+    );
+    const onClose = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      document.removeEventListener("keydown", onKey, true);
+      closePopup(modal);
+    };
+    const onKey = (event) => {
+      if (!modal.isConnected) {
+        document.removeEventListener("keydown", onKey, true);
+        return;
+      }
+      if (event.key === "Escape") onClose(event);
+    };
+    closeBtn?.addEventListener("click", onClose, true);
+    document.addEventListener("keydown", onKey, true);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) onClose(event);
+    });
   }
 
   // Spicetify builds its top bar and menu APIs after extensions run, so wait
@@ -587,7 +647,7 @@
     topbar = new Spicetify.Topbar.Button(
       "Spotify Lite",
       "visualizer",
-      () => toggle()
+      () => openSettings()
     );
     try {
       topbar.button.innerHTML =
@@ -597,7 +657,7 @@
         event.preventDefault();
         openSettings();
       });
-      topbar.element.title = "Spotify Lite";
+      topbar.element.title = "Spotify Lite settings";
       // Spicetify's Button caches its host element at definition time; after a
       // rebuild that host can be detached. Put the button where it is visible.
       const host = document.querySelector(".main-globalNav-historyButtons, .main-topBar-items");

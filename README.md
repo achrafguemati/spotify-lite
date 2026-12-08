@@ -8,7 +8,7 @@ Built for machines that should spend their RAM on music, not on decoration.
 | Feature | Default | What it changes |
 |---|---|---|
 | Animations | on | Kills CSS animations and transitions: image fades, hover zooms, skeleton shimmers, smooth scrolling |
-| Video & Canvas | on | Pauses and unloads `<video>` elements, hides and zeroes `<canvas>` (Spotify Canvas, cover animations) |
+| Video & Canvas | on | Pauses and unloads `<video>`, zeroes Spotify's media canvases (Canvas, cover art); icon and QR canvases are untouched |
 | Home shelves | on | Hides podcast, audiobook, episode, show and video shelves on Home |
 | Flat look | on | Removes `backdrop-filter` blur, card shadows and the home header gradient |
 | Offscreen rendering | off | Lets Chromium skip layout and paint for Home shelves far below the fold (`content-visibility: auto`) |
@@ -34,11 +34,12 @@ buttons only while you are actively scrolling, and marks images `decoding="async
    spicetify apply
    ```
 
-3. The lightning bolt appears in the top bar. Click it to toggle Lite, right-click it for settings.
+3. The lightning bolt appears in the top bar. Click it to open the settings panel.
 
 ## Settings
 
-Right-click the topbar icon (or use the profile menu → Spotify Lite) to open the panel:
+Click the lightning bolt in the top bar (or use the profile menu → Spotify Lite) to open the panel.
+Close it with the **X**, **Escape**, or a click outside the panel.
 
 - **Spotify Lite** — master switch
 - **Animations** — instant transitions and image fades
