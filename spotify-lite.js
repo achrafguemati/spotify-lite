@@ -1,4 +1,4 @@
-/* Spotify Lite v1.0.0
+/* Spotify Lite v1.0.1
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.0.0";
+  const VERSION = "1.0.1";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -30,6 +30,7 @@
   let sweepQueued = false;
   let topbar = null;
   let menuItems = {};
+  let menuRegistered = false;
 
   function loadSettings() {
     try {
@@ -377,8 +378,38 @@
     Spicetify.PopupModal.display({ title: "Spotify Lite", content, isLarge: false });
   }
 
+  // Spicetify builds its top bar and menu APIs after extensions run, so wait
+  // for them instead of giving up on the first try.
+  function whenReady(check, run, interval = 400, timeout = 60000) {
+    const startedAt = Date.now();
+    const tick = () => {
+      let ok = false;
+      try {
+        ok = Boolean(check());
+      } catch {}
+      if (ok) {
+        run();
+        return;
+      }
+      if (Date.now() - startedAt < timeout) setTimeout(tick, interval);
+    };
+    tick();
+  }
+
   function addTopbar() {
-    if (!Spicetify.Topbar?.Button) return;
+    if (topbar) return;
+    if (
+      !Spicetify.Topbar?.Button ||
+      !document.querySelector(".main-globalNav-historyButtons, .main-topBar-items")
+    ) {
+      whenReady(
+        () =>
+          Boolean(Spicetify.Topbar?.Button) &&
+          Boolean(document.querySelector(".main-globalNav-historyButtons, .main-topBar-items")),
+        addTopbar
+      );
+      return;
+    }
     topbar = new Spicetify.Topbar.Button(
       "Spotify Lite",
       "visualizer",
@@ -398,7 +429,11 @@
   }
 
   function addMenu() {
-    if (!Spicetify.Menu?.SubMenu || !Spicetify.Menu?.Item) return;
+    if (menuRegistered) return;
+    if (!Spicetify.Menu?.SubMenu || !Spicetify.Menu?.Item) {
+      whenReady(() => Boolean(Spicetify.Menu?.SubMenu && Spicetify.Menu?.Item), addMenu);
+      return;
+    }
     const items = [
       ["Spotify Lite", "enabled"],
       ["Animations", "animations"],
@@ -414,6 +449,7 @@
     });
     try {
       new Spicetify.Menu.SubMenu("Spotify Lite", items, "visualizer").register();
+      menuRegistered = true;
     } catch {}
   }
 
@@ -425,6 +461,8 @@
       classes: ROOT.className,
       hiddenShelves: document.querySelectorAll('[data-sl-hidden="1"]').length,
       killedMedia: document.querySelectorAll("[data-sl-killed='1']").length,
+      topbar: Boolean(topbar),
+      menu: menuRegistered,
       videos: document.querySelectorAll("video").length,
       canvases: document.querySelectorAll("canvas").length,
     }),
