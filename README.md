@@ -11,8 +11,13 @@ Built for machines that should spend their RAM on music, not on decoration.
 | Video & Canvas | on | Pauses and unloads `<video>` elements, hides and zeroes `<canvas>` (Spotify Canvas, cover animations) |
 | Home shelves | on | Hides podcast, audiobook, episode, show and video shelves on Home |
 | Flat look | on | Removes `backdrop-filter` blur, card shadows and the home header gradient |
+| Offscreen rendering | off | Lets Chromium skip layout and paint for Home shelves far below the fold (`content-visibility: auto`) |
 
 Everything is a toggle. Turn the master switch off and Spotify is exactly as it was.
+Settings include a **Reset to defaults** button and live stats (heap, element count, hidden shelves).
+
+Lite also pauses its DOM observer while the Spotify window is hidden, hides Home card play
+buttons only while you are actively scrolling, and marks images `decoding="async"`.
 
 ## Install
 
@@ -40,17 +45,27 @@ Right-click the topbar icon (or use the profile menu → Spotify Lite) to open t
 - **Video & Canvas** — stop video canvases and cover animations
 - **Home shelves** — hide podcasts, audiobooks, episodes and videos
 - **Flat look** — remove blur and card shadows
+- **Offscreen rendering** — skip layout for Home shelves below the fold
 
 Settings persist in `localStorage` under `spotify-lite:settings:v1`.
 
 ## Honest performance notes
 
 An extension runs inside Spotify's renderer, so it cannot shrink Chromium's baseline
-memory (roughly 450–500 MB). What it can do is remove avoidable work:
+memory (roughly 450–500 MB). What it can do is remove avoidable work.
 
-- No video decoding or canvas compositing for Canvas / cover animations
-- No compositor work for hundreds of CSS animations and transitions
-- No image loading for shelves you never asked for
+Measured on this machine (Spotify 1.3.13, 7 s of continuous Home scrolling, Lite on vs off,
+same session, window forced visible):
+
+| Metric | Lite off | Lite on |
+|---|---|---|
+| GPU process CPU | 15.6–22.8% of a core | 9.6–12.7% |
+| Renderer CPU | 79–120% | 76–87% |
+| Dropped frames (>33 ms) | 0 | 0 |
+
+Earlier, a 6-property universal animation override tripled style recalculation on navigation
+(3.43 s vs 0.77 s baseline). The current two-property shorthand measures at baseline
+(0.17 s first pass, 0.03 s warm), with zero `transitionend` events.
 
 The biggest visible win is a calmer UI and lower GPU/CPU during scrolling and track changes.
 
@@ -60,9 +75,11 @@ Open DevTools (`Ctrl+Shift+I`) and use:
 
 ```js
 __liteDebug.state()      // settings, classes, hidden shelves, killed media
+__liteDebug.metrics()    // heap MB, element count, hidden shelves
 __liteDebug.set("media", false)
 __liteDebug.toggle()
 __liteDebug.sweep()
+__liteDebug.reset()
 __liteDebug.openSettings()
 ```
 

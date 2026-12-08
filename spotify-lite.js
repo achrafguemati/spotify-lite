@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.0.3";
+  const VERSION = "1.1.0";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -19,12 +19,17 @@
     media: true,
     shelves: true,
     flat: true,
+    render: false,
   };
 
   // Shelves that cost space and bandwidth without being music. English and
   // Arabic titles are both matched because Spotify localizes shelf names.
   const SHELF_BLOCK =
     /\b(?:podcasts?|audiobooks?|episodes?|shows?|videos?|documentar(?:y|ies)|live events?|merch)\b|بودكاست|بوكاست|كتب صوتية|حلقات|مسلسلات|فيديو|وثائقي|بث مباشر/i;
+
+  // Spotify renames these occasionally; try the known shapes instead of
+  // depending on a single class that can disappear overnight.
+  const SHELF_SELECTORS = ['[data-testid="component-shelf"]', ".main-shelf-shelf"];
 
   let settings = { ...DEFAULTS };
   let observer = null;
@@ -34,6 +39,8 @@
   let topbar = null;
   let menuItems = {};
   let menuRegistered = false;
+  let homeEl = null;
+  let scrollTimer = null;
 
   function loadSettings() {
     try {
@@ -69,6 +76,34 @@
 
       html.sl-on.sl-anim {
         scroll-behavior: auto !important;
+      }
+
+      /* Themes can re-blur the five sticky surfaces on every scroll frame.
+         A solid surface is cheaper and this client does not need the blur. */
+      html.sl-on.sl-flat {
+        --header-filters: none !important;
+      }
+      html.sl-on.sl-flat .main-topBar-background,
+      html.sl-on.sl-flat .main-home-filterChipsSection,
+      html.sl-on.sl-flat .main-entityHeader-container,
+      html.sl-on.sl-flat .main-trackList-trackListHeader,
+      html.sl-on.sl-flat .main-nowPlayingBar-container {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+
+      /* Home cards carry a play button whose tooltip is repositioned on every
+         scroll frame. Hide it only while the page is actually scrolling. */
+      html.sl-on .sl-scrolling .main-card-PlayButtonContainer {
+        display: none !important;
+      }
+
+      /* Opt-in: let the browser skip layout and paint for shelves far below
+         the fold. contain-intrinsic-size keeps the scrollbar stable. */
+      html.sl-on.sl-render [data-testid="component-shelf"],
+      html.sl-on.sl-render .main-shelf-shelf {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 320px;
       }
 
       html.sl-on.sl-media video,
@@ -125,6 +160,24 @@
         opacity: 0.5;
         padding-top: 4px;
       }
+      .sl-stats {
+        font-size: 11px;
+        opacity: 0.5;
+      }
+      .sl-reset {
+        align-self: flex-start;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--spice-button-disabled, rgba(127, 127, 127, 0.35));
+        background: transparent;
+        color: var(--spice-text, #fff);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .sl-reset:hover {
+        border-color: var(--spice-button, #1ed760);
+      }
       .sl-toggle {
         position: relative;
         width: 38px;
@@ -163,6 +216,25 @@
     } catch {}
   }
 
+  function queryAll(selectors) {
+    const out = [];
+    const seen = new Set();
+    for (const sel of selectors) {
+      let list = [];
+      try {
+        list = document.querySelectorAll(sel);
+      } catch {
+        continue;
+      }
+      for (const el of list) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        out.push(el);
+      }
+    }
+    return out;
+  }
+
   function shelfTitle(el) {
     const node = el.querySelector("h2, h3, h4, .main-shelf-title, [data-testid='shelf-title']");
     return (node?.textContent || "").trim();
@@ -170,7 +242,7 @@
 
   function hideShelves() {
     let hidden = 0;
-    for (const el of document.querySelectorAll('[data-testid="component-shelf"]')) {
+    for (const el of queryAll(SHELF_SELECTORS)) {
       const title = shelfTitle(el);
       if (!title) continue;
       if (SHELF_BLOCK.test(title)) {
@@ -195,6 +267,7 @@
       if (!video.isConnected || video.dataset.slKilled === "1") continue;
       video.dataset.slKilled = "1";
       video.dataset.slDisplay = video.style.display || "";
+      video.dataset.slSrc = video.getAttribute("src") || "";
       try {
         video.pause();
         video.removeAttribute("src");
@@ -225,6 +298,13 @@
     for (const video of document.querySelectorAll("video[data-sl-killed='1']")) {
       video.removeAttribute("data-sl-killed");
       video.style.display = video.dataset.slDisplay || "";
+      const src = video.dataset.slSrc;
+      if (src && !video.getAttribute("src")) {
+        try {
+          video.setAttribute("src", src);
+        } catch {}
+      }
+      delete video.dataset.slSrc;
       delete video.dataset.slDisplay;
     }
     for (const canvas of document.querySelectorAll("canvas[data-sl-killed='1']")) {
@@ -242,10 +322,35 @@
     }
   }
 
+  function tuneImages() {
+    for (const img of document.querySelectorAll("img:not([decoding])")) {
+      try {
+        img.decoding = "async";
+      } catch {}
+    }
+  }
+
+  // Home cards show a play button whose tooltip is repositioned every scroll
+  // frame. Hide it for the duration of the scroll and restore it afterwards.
+  function onScroll() {
+    if (!settings.enabled) return;
+    if (!homeEl || !homeEl.isConnected) {
+      homeEl = document.querySelector('[data-testid="home-page"]');
+    }
+    if (!homeEl) return;
+    homeEl.classList.add("sl-scrolling");
+    if (scrollTimer) clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null;
+      homeEl?.classList.remove("sl-scrolling");
+    }, 160);
+  }
+
   function sweep() {
     if (!settings.enabled) return;
     if (settings.shelves) hideShelves();
     if (settings.media) killMedia();
+    tuneImages();
   }
 
   function scheduleSweep() {
@@ -262,6 +367,7 @@
 
   function startObserver() {
     if (observer) return;
+    if (document.hidden) return;
     if (!document.body) {
       whenReady(() => Boolean(document.body), startObserver, 200, 10000);
       return;
@@ -302,6 +408,7 @@
     ROOT.classList.toggle("sl-media", settings.enabled && settings.media);
     ROOT.classList.toggle("sl-shelves", settings.enabled && settings.shelves);
     ROOT.classList.toggle("sl-flat", settings.enabled && settings.flat);
+    ROOT.classList.toggle("sl-render", settings.enabled && settings.render);
 
     if (settings.enabled) {
       injectStyle();
@@ -375,6 +482,7 @@
     toggleEl.setAttribute("tabindex", "0");
     toggleEl.setAttribute("aria-checked", String(Boolean(settings[key])));
     toggleEl.setAttribute("aria-label", title);
+    toggleEl.dataset.key = key;
 
     const flip = () => {
       setOption(key, !settings[key]);
@@ -401,12 +509,35 @@
       row("Animations", "Instant transitions and image fades", "animations"),
       row("Video & Canvas", "Stop video canvases and cover animations", "media"),
       row("Home shelves", "Hide podcasts, audiobooks, episodes and videos", "shelves"),
-      row("Flat look", "Remove blur and card shadows", "flat")
+      row("Flat look", "Remove blur and card shadows", "flat"),
+      row("Offscreen rendering", "Skip layout for shelves far below the fold", "render")
     );
     const footer = document.createElement("div");
     footer.className = "sl-footer";
     footer.textContent = `v${VERSION} · right-click the topbar icon to reopen`;
-    content.append(footer);
+
+    const stats = document.createElement("div");
+    stats.className = "sl-stats";
+    const heap = performance.memory
+      ? Math.round(performance.memory.usedJSHeapSize / 1048576)
+      : null;
+    stats.textContent = `${heap ? heap + " MB heap" : "heap n/a"} · ${document.querySelectorAll("*").length} elements · ${document.querySelectorAll('[data-sl-hidden="1"]').length} shelves hidden`;
+
+    const reset = document.createElement("button");
+    reset.className = "sl-reset";
+    reset.textContent = "Reset to defaults";
+    reset.addEventListener("click", () => {
+      for (const key of Object.keys(DEFAULTS)) settings[key] = DEFAULTS[key];
+      saveSettings();
+      apply();
+      for (const toggle of content.querySelectorAll(".sl-toggle")) {
+        const key = toggle.dataset.key;
+        if (key) toggle.setAttribute("aria-checked", String(Boolean(settings[key])));
+      }
+      stats.textContent = `defaults restored · ${document.querySelectorAll("*").length} elements`;
+    });
+
+    content.append(footer, stats, reset);
     Spicetify.PopupModal.display({ title: "Spotify Lite", content, isLarge: false });
   }
 
@@ -477,6 +608,7 @@
       ["Video & Canvas", "media"],
       ["Home shelves", "shelves"],
       ["Flat look", "flat"],
+      ["Offscreen rendering", "render"],
     ].map(([label, key]) => {
       const item = new Spicetify.Menu.Item(label, Boolean(settings[key]), () =>
         setOption(key, !settings[key])
@@ -505,7 +637,20 @@
       videos: document.querySelectorAll("video").length,
       canvases: document.querySelectorAll("canvas").length,
     }),
+    metrics: () => ({
+      heapMb: performance.memory
+        ? Math.round(performance.memory.usedJSHeapSize / 1048576)
+        : null,
+      elements: document.querySelectorAll("*").length,
+      hiddenShelves: document.querySelectorAll('[data-sl-hidden="1"]').length,
+      killedMedia: document.querySelectorAll("[data-sl-killed='1']").length,
+    }),
     set: (key, value) => setOption(key, value),
+    reset: () => {
+      for (const key of Object.keys(DEFAULTS)) settings[key] = DEFAULTS[key];
+      saveSettings();
+      apply();
+    },
     toggle,
     sweep,
     openSettings,
@@ -516,5 +661,15 @@
   addTopbar();
   addMenu();
   apply();
+  document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!settings.enabled) return;
+    if (document.hidden) {
+      stopObserver();
+    } else {
+      startObserver();
+      sweep();
+    }
+  });
   setTimeout(sweep, 800);
 })();
