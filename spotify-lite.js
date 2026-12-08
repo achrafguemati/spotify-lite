@@ -1,4 +1,4 @@
-/* Spotify Lite v1.0.2
+/* Spotify Lite v1.0.3
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.0.2";
+  const VERSION = "1.0.3";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -63,11 +63,11 @@
       html.sl-on.sl-anim *,
       html.sl-on.sl-anim *::before,
       html.sl-on.sl-anim *::after {
-        animation-duration: 0.001ms !important;
-        animation-delay: 0s !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.001ms !important;
-        transition-delay: 0s !important;
+        animation: none !important;
+        transition: none !important;
+      }
+
+      html.sl-on.sl-anim {
         scroll-behavior: auto !important;
       }
 
@@ -77,13 +77,6 @@
       html.sl-on.sl-media [data-testid="canvas"],
       html.sl-on.sl-media [data-testid="video-canvas"] {
         display: none !important;
-      }
-
-      html.sl-on.sl-flat *,
-      html.sl-on.sl-flat *::before,
-      html.sl-on.sl-flat *::after {
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
       }
 
       html.sl-on.sl-flat .main-card-card,
