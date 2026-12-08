@@ -14,7 +14,8 @@ Built for machines that should spend their RAM on music, not on decoration.
 | Offscreen rendering | off | Lets Chromium skip layout and paint for Home shelves far below the fold (`content-visibility: auto`) |
 
 Everything is a toggle. Turn the master switch off and Spotify is exactly as it was.
-Settings include a **Reset to defaults** button and live stats (heap, element count, hidden shelves).
+The panel includes a **Recommended settings** button, a live status hint, and stats (heap,
+element count, hidden shelves).
 
 Lite also pauses its DOM observer while the Spotify window is hidden, hides Home card play
 buttons only while you are actively scrolling, and marks images `decoding="async"`.
@@ -47,6 +48,11 @@ Close it with the **X**, **Escape**, or a click outside the panel.
 - **Home shelves** — hide podcasts, audiobooks, episodes and videos
 - **Flat look** — remove blur and card shadows
 - **Offscreen rendering** — skip layout for Home shelves below the fold
+
+Every switch is independent and reversible. **Recommended settings** turns on Animations,
+Video & Canvas, Home shelves and Flat look, and leaves Offscreen rendering off. If Lite is
+on but every optimization is off, the panel shows a warning hint instead of pretending
+something is being saved.
 
 Settings persist in `localStorage` under `spotify-lite:settings:v1`.
 

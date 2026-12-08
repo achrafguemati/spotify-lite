@@ -1,4 +1,4 @@
-/* Spotify Lite v1.1.2
+/* Spotify Lite v1.1.3
  * A lighter Spotify: no animations, no video canvases, no heavy shelves.
  * https://github.com/achrafguemati/spotify-lite
  */
@@ -8,7 +8,7 @@
   if (window.__spotifyLiteLoaded) return;
   window.__spotifyLiteLoaded = true;
 
-  const VERSION = "1.1.2";
+  const VERSION = "1.1.3";
   const STORE_KEY = "spotify-lite:settings:v1";
   const ROOT = document.documentElement;
   const STYLE_ID = "spotify-lite-style";
@@ -104,7 +104,7 @@
       html.sl-on.sl-render [data-testid="component-shelf"],
       html.sl-on.sl-render .main-shelf-shelf {
         content-visibility: auto;
-        contain-intrinsic-size: auto 320px;
+        contain-intrinsic-size: auto 284px;
       }
 
       html.sl-on.sl-media video,
@@ -164,6 +164,20 @@
       .sl-stats {
         font-size: 11px;
         opacity: 0.5;
+      }
+      .sl-hint {
+        font-size: 12px;
+        line-height: 1.45;
+        opacity: 0.75;
+      }
+      .sl-hint[data-warn="1"] {
+        color: var(--spice-notification-error, #f15e6c);
+        opacity: 1;
+      }
+      .sl-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
       }
       .sl-reset {
         align-self: flex-start;
@@ -441,6 +455,48 @@
     settings[key] = Boolean(value);
     saveSettings();
     apply();
+    refreshModal();
+  }
+
+  function modalHintText() {
+    if (!settings.enabled) return "Lite is off — Spotify is running untouched.";
+    const active = ["animations", "media", "shelves", "flat", "render"].filter(
+      (key) => settings[key]
+    );
+    if (!active.length) {
+      return "No optimization is active. Turn on the options you want, or use Recommended settings.";
+    }
+    return `${active.length} of 5 optimizations active. Every change is reversible.`;
+  }
+
+  function refreshModal() {
+    const modal = document.querySelector(
+      '.GenericModal.spicetify-popup[aria-label="Spotify Lite"]'
+    );
+    if (!modal) return;
+    for (const toggle of modal.querySelectorAll(".sl-toggle")) {
+      const key = toggle.dataset.key;
+      if (key) toggle.setAttribute("aria-checked", String(Boolean(settings[key])));
+    }
+    const hint = modal.querySelector(".sl-hint");
+    if (hint) {
+      hint.textContent = modalHintText();
+      hint.dataset.warn = settings.enabled && !["animations", "media", "shelves", "flat", "render"].some((key) => settings[key]) ? "1" : "0";
+    }
+    const stats = modal.querySelector(".sl-stats");
+    if (stats) {
+      const heap = performance.memory
+        ? Math.round(performance.memory.usedJSHeapSize / 1048576)
+        : null;
+      stats.textContent = `${heap ? heap + " MB heap" : "heap n/a"} · ${document.querySelectorAll("*").length} elements · ${document.querySelectorAll('[data-sl-hidden="1"]').length} shelves hidden`;
+    }
+  }
+
+  function applyRecommended() {
+    for (const key of Object.keys(DEFAULTS)) settings[key] = DEFAULTS[key];
+    saveSettings();
+    apply();
+    refreshModal();
   }
 
   function toggle() {
@@ -539,23 +595,26 @@
       : null;
     stats.textContent = `${heap ? heap + " MB heap" : "heap n/a"} · ${document.querySelectorAll("*").length} elements · ${document.querySelectorAll('[data-sl-hidden="1"]').length} shelves hidden`;
 
-    const reset = document.createElement("button");
-    reset.className = "sl-reset";
-    reset.textContent = "Reset to defaults";
-    reset.addEventListener("click", () => {
-      for (const key of Object.keys(DEFAULTS)) settings[key] = DEFAULTS[key];
-      saveSettings();
-      apply();
-      for (const toggle of content.querySelectorAll(".sl-toggle")) {
-        const key = toggle.dataset.key;
-        if (key) toggle.setAttribute("aria-checked", String(Boolean(settings[key])));
-      }
-      stats.textContent = `defaults restored · ${document.querySelectorAll("*").length} elements`;
-    });
+    const hint = document.createElement("div");
+    hint.className = "sl-hint";
+    hint.textContent = modalHintText();
 
-    content.append(footer, stats, reset);
+    const actions = document.createElement("div");
+    actions.className = "sl-actions";
+    const recommended = document.createElement("button");
+    recommended.className = "sl-reset";
+    recommended.textContent = "Recommended settings";
+    recommended.addEventListener("click", () => {
+      applyRecommended();
+      hint.textContent = modalHintText();
+      hint.dataset.warn = "0";
+    });
+    actions.append(recommended);
+
+    content.append(hint, footer, stats, actions);
     try {
       Spicetify.PopupModal.display({ title: "Spotify Lite", content, isLarge: false });
+      refreshModal();
       wireClose();
     } catch {
       Spicetify.showNotification?.("Could not open Spotify Lite settings", true);
